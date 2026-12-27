@@ -1,0 +1,66 @@
+# chaLM
+
+A terminal chat CLI with a ChatML-style interface, built for
+DeepSeek (any OpenAI-compatible endpoint works).
+
+```
+ChatML>>>入力
+ASSISTANT:応答
+ChatML>>>_
+```
+
+## Why
+
+DeepSeek has a 1M-token context window and automatic prefix
+caching: cache hits cost about 2% of a normal input token.
+chaLM keeps the conversation prefix stable (append-only chat
+ledger), so the cache grows as the chat grows. In one evening of
+real use — chat, search-by-process-substitution, rewrites,
+verification — the bill was $0.27.
+
+## Features
+
+- `<(command args)` process substitution: command output is
+  combined into your input. Half-width space, full-width space
+  and newline are delimiters; Japanese arguments need no quotes.
+  Example: `summarize this <(grep -n TODO notes.md)`
+- `Esc` shows the current chat number and title.
+- `F1` shows help in pink (next key hides it; terminals do not
+  report key release).
+- `F2`-`F10` open chat selection: arrow keys + Enter to enter.
+- `F12` opens a new chat.
+- Chats persist as JSONL under `~/.chalm/chats/`; the title comes
+  from the first input.
+- Each reply shows seconds and cache hit/miss tokens, so you can
+  watch the prefix cache grow.
+
+## Usage
+
+```sh
+export DEEPSEEK_API_KEY=...   # from platform.deepseek.com
+python3 chalm.py
+```
+
+Environment:
+
+- `CHALM_MODEL` (default `deepseek-flash`; try `deepseek-v4-pro`)
+- `CHALM_ENDPOINT` (default `https://api.deepseek.com/chat/completions`)
+- `CHALM_API_KEY` (alternative to `DEEPSEEK_API_KEY`)
+- `CHALM_HOME` (default `~/.chalm`)
+- `CHALM_SYSTEM` (system prompt override)
+
+## Costs and limits / 代金と限界
+
+代金: API料金は利用者負担です。キャッシュヒットは通常入力の約2%ですが、
+出力トークンは通常単価で課金されます。実測では一晩の実走で0.27ドルでした。
+
+- You pay your API provider per token. Cache hits are cheap but
+  not free; output tokens are billed at the full output rate.
+- The cache expires after hours to days, and changing the prefix
+  turns the rest into misses.
+- Process substitution runs local commands you type. Only type
+  commands you trust; their output is sent to the API endpoint.
+
+## License
+
+MIT OR Apache-2.0, at your option.
