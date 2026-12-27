@@ -70,13 +70,13 @@ def web_search(query, limit=5):
     import urllib.parse
     import urllib.request
     url = "https://lite.duckduckgo.com/lite/?q=" + urllib.parse.quote(query)
-    req = urllib.request.Request(url, headers={"User-Agent": "chaLM-jevllm/0.1"})
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (chaLM jevllm librowser)"})
     with urllib.request.urlopen(req, timeout=15) as resp:
         page = resp.read().decode("utf-8", "ignore")
     results = []
     for m in re.finditer(
-            r'class="result__a"[^>]*>(.*?)</a>.*?'
-            r'class="result__snippet"[^>]*>(.*?)</a>',
+            r"class=.result-link.[^>]*>(.*?)</a>.*?"
+            r"class=.result-snippet.[^>]*>(.*?)</td>",
             page, re.S):
         title = html_mod.unescape(re.sub(r"<[^>]+>", "", m.group(1))).strip()
         snippet = html_mod.unescape(
