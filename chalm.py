@@ -446,6 +446,46 @@ KEY_SEQUENCES = {
 }
 
 
+# Kitty keyboard protocol: terminals that support it report key
+# release events when the "report event types" flag (2) is pushed.
+#   enable:  CSI > 2 u      disable: CSI < u
+#   F1 press   CSI 11 ~        or CSI 57399 u
+#   F1 release CSI 11;1:3 ~    or CSI 57399;1:3 u
+# Legacy terminals never send release; fall back to next-key hides.
+KITTY_FKEYS = {57399 + i: f"F{i + 1}" for i in range(12)}
+LEGACY_FKEY_CODES = {11: "F1", 12: "F2", 13: "F3", 14: "F4", 15: "F5",
+                     17: "F6", 18: "F7", 19: "F8", 20: "F9", 21: "F10",
+                     23: "F11", 24: "F12"}
+
+
+def parse_key_sequence(seq):
+    """Parse one escape sequence -> (kind, name) or None.
+
+    kind is 'key' (press), 'key_repeat', or 'key_release'.
+    """
+    import re as _re
+    if seq in KEY_SEQUENCES:
+        return ("key", KEY_SEQUENCES[seq])
+    m = _re.fullmatch(r"\x1b\[(\d+)(?:;(\d+)(?::(\d+))?)?([~uPQRS])", seq)
+    if not m:
+        return None
+    code = int(m.group(1))
+    event = int(m.group(3)) if m.group(3) else 1
+    final = m.group(4)
+    if final == "u":
+        name = KITTY_FKEYS.get(code)
+    elif final == "~":
+        name = LEGACY_FKEY_CODES.get(code)
+    elif final in "PQRS" and code == 1:
+        name = {"P": "F1", "Q": "F2", "R": "F3", "S": "F4"}[final]
+    else:
+        name = None
+    if not name:
+        return None
+    kind = {1: "key", 2: "key_repeat", 3: "key_release"}.get(event, "key")
+    return (kind, name)
+
+
 def read_key(fd):
     """Return ('char', s) / ('key', name) / ('esc',) / ('enter',) etc."""
     data = os.read(fd, 1)
@@ -459,14 +499,16 @@ def read_key(fd):
             if not r:
                 break
             seq += os.read(fd, 1)
-            if len(seq) > 8:
+            if len(seq) > 16:
                 break
             s = seq.decode("utf-8", "ignore")
-            if s in KEY_SEQUENCES:
-                return ("key", KEY_SEQUENCES[s])
+            parsed = parse_key_sequence(s)
+            if parsed:
+                return parsed
         s = seq.decode("utf-8", "ignore")
-        if s in KEY_SEQUENCES:
-            return ("key", KEY_SEQUENCES[s])
+        parsed = parse_key_sequence(s)
+        if parsed:
+            return parsed
         if seq == b"\x1b":
             return ("esc",)
         return ("key", s)
@@ -529,6 +571,8 @@ def interactive():
     buf = ""
     try:
         tty.setraw(fd)
+        sys.stdout.write("\x1b[>2u")  # kitty: report key event types
+        sys.stdout.flush()
         render_prompt(buf)
         while True:
             key = read_key(fd)
@@ -541,7 +585,13 @@ def interactive():
                 continue
             if key[0] == "key" and key[1] == "F1":
                 sys.stdout.write("\r\n" + PINK + HELP + RESET + "\r\n")
-                read_key(fd)  # held-help approximation: next key hides
+                while True:  # held help: hide on F1 release
+                    k2 = read_key(fd)
+                    if k2 == ("key_release", "F1"):
+                        break
+                    if k2[0] == "key_repeat":
+                        continue
+                    break  # legacy terminal: next key hides
                 render_prompt(buf)
                 continue
             if key[0] == "key" and key[1] in (
@@ -585,6 +635,8 @@ def interactive():
                 buf += key[1]
                 render_prompt(buf)
     finally:
+        sys.stdout.write("\x1b[<u")  # kitty: pop keyboard flags
+        sys.stdout.flush()
         termios.tcsetattr(fd, termios.TCSADRAIN, old)
 
 
@@ -618,6 +670,11 @@ def selftest():
     assert est["provider"] == "Cerebras" and est["model"] == "gpt-oss-120b"
     est = estimate_provider("sk-abc123", search=False)
     assert est["provider"] == "DeepSeek" and est["model"] == "deepseek-flash"
+    assert parse_key_sequence("\x1b[11~") == ("key", "F1")
+    assert parse_key_sequence("\x1b[11;1:3~") == ("key_release", "F1")
+    assert parse_key_sequence("\x1b[57399;1:3u") == ("key_release", "F1")
+    assert parse_key_sequence("\x1b[57399u") == ("key", "F1")
+    assert parse_key_sequence("\x1b[1;1:3P") == ("key_release", "F1")
     print("selftest PASS")
 
 
