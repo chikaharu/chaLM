@@ -1,5 +1,7 @@
 # chaLM
 
+Web app: https://chikaharu.github.io/chaLM/ (single HTML, message-field-only setup, jevllm resident)
+
 A terminal chat CLI with a ChatML-style interface, built for
 DeepSeek (any OpenAI-compatible endpoint works).
 
