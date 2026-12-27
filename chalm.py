@@ -26,6 +26,11 @@ import subprocess
 import sys
 import time
 
+try:
+    import jevllm
+except ImportError:  # installed as a module beside chalm
+    jevllm = None
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHATS = os.path.join(os.environ.get(
     "CHALM_HOME", os.path.expanduser("~/.chalm")), "chats")
@@ -290,6 +295,97 @@ def resolve_credentials():
     return key
 
 
+
+# ---------- jevllm resident (ultra-light pole router) ----------
+def _config_path():
+    home = os.environ.get("CHALM_HOME", os.path.expanduser("~/.chalm"))
+    return os.path.join(home, "config.json")
+
+
+def _save_config():
+    path = _config_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        json.dump({"endpoint": ENDPOINT, "model": MODEL}, f)
+
+
+def _load_config():
+    global MODEL, ENDPOINT
+    try:
+        cfg = json.load(open(_config_path()))
+        ENDPOINT = os.environ.get("CHALM_ENDPOINT", cfg.get("endpoint", ENDPOINT))
+        MODEL = os.environ.get("CHALM_MODEL", cfg.get("model", MODEL))
+    except Exception:
+        pass
+
+
+def handle_jev(raw):
+    """Local pole intents at zero API cost. None = escalate to model."""
+    global MODEL, ENDPOINT
+    if jevllm is None:
+        return None
+    intent, conf, arg = jevllm.classify(raw)
+    if intent == "chat":
+        return None
+    arg = arg.strip()
+    if intent == "endpoint":
+        if arg.startswith("http"):
+            ENDPOINT = arg
+            _save_config()
+        return f"[jevllm] endpoint={ENDPOINT}"
+    if intent == "model":
+        words = [w for w in arg.split() if "-" in w or w in ("flash", "pro")]
+        if words:
+            MODEL = words[-1]
+            _save_config()
+        return f"[jevllm] model={MODEL}"
+    if intent == "apikey":
+        home = os.environ.get("CHALM_HOME", os.path.expanduser("~/.chalm"))
+        key_path = os.path.join(home, "api_key")
+        if "clear" in arg:
+            if os.path.exists(key_path):
+                os.remove(key_path)
+            return "[jevllm] api key cleared"
+        if "set" in arg:
+            import getpass
+            key = getpass.getpass("API key (masked input): ").strip()
+            if key:
+                est = estimate_provider(key)
+                ENDPOINT, MODEL = est["endpoint"], est["model"]
+                os.makedirs(home, exist_ok=True)
+                with open(key_path, "w") as f:
+                    f.write(key)
+                os.chmod(key_path, 0o600)
+                _save_config()
+                return (f"[jevllm] saved shape={est['signature']} "
+                        f"provider={est['provider']} model={MODEL}")
+            return "[jevllm] no key given"
+        key = (os.environ.get("CHALM_API_KEY")
+               or os.environ.get("DEEPSEEK_API_KEY")
+               or (open(key_path).read().strip()
+                   if os.path.exists(key_path) else ""))
+        if not key:
+            return "[jevllm] api key: not set (/key set)"
+        return f"[jevllm] api key shape={key_signature(key)}"
+    if intent == "websearch":
+        if not arg:
+            return "[jevllm] usage: /search <query>"
+        try:
+            results = jevllm.web_search(arg)
+        except Exception as e:
+            return f"[jevllm] web search failed: {e}"
+        return "[jevllm librowser]\n" + ("\n".join(results)
+                                          if results else "(no results)")
+    if intent == "help":
+        return "[jevllm] " + HELP + " /model /endpoint /key /search"
+    if intent == "newchat":
+        return "[jevllm] press F12 for a new chat"
+    if intent == "balance":
+        return ("[jevllm] balance: check provider dashboard; "
+                "cache hit/miss is shown under each reply")
+    return None
+
+
 # ---------- DeepSeek ----------
 def ask(chat, user_text):
     import urllib.request
@@ -311,6 +407,10 @@ def ask(chat, user_text):
 
 
 def submit(chat, raw):
+    local = handle_jev(raw)
+    if local is not None:
+        return local, {"prompt_cache_hit_tokens": 0,
+                       "prompt_cache_miss_tokens": 0}, 0.0
     expanded = expand_process_substitution(raw)
     text, usage, dt = ask(chat, expanded)
     chat.messages.append({"role": "user", "content": expanded})
@@ -509,6 +609,7 @@ def selftest():
 
 
 def main():
+    _load_config()
     if "--selftest" in sys.argv:
         selftest()
     elif sys.stdin.isatty():

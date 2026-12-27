@@ -34,6 +34,15 @@ verification — the bill was $0.27.
 - Each reply shows seconds and cache hit/miss tokens, so you can
   watch the prefix cache grow.
 
+## jevllm resident
+
+chaLM carries jevllm, an ultra-light pole router: a small
+Siri-like resident with only a few English poles (endpoint,
+model, api key, web search, help). Inputs like `/model`,
+`/endpoint`, `/key status`, `/search <query>` — or short phrases
+like "change model" — are handled locally at zero API cost.
+Anything else escalates to the main model.
+
 ## Usage
 
 ```sh

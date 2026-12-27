@@ -13,4 +13,4 @@ license = { text = "MIT OR Apache-2.0" }
 chalm = "chalm:main"
 
 [tool.setuptools]
-py-modules = ["chalm"]
+py-modules = ["chalm", "jevllm"]
