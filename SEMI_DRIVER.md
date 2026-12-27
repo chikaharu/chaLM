@@ -1,4 +1,8 @@
-# Force-through entrance assumption (semi-ciphertext driver)
+# Dokodemo-door method: force-through entrance assumption (semi-ciphertext driver)
+
+Named 2026-12-28. Like a door placed before the other side has one:
+assume the provider opening entrance exists, carry the residual,
+fall back when refused, ride the entrance automatically when it ships.
 
 A small driver pattern for API keys, measured 2026-12-28.
 
