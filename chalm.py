@@ -149,12 +149,142 @@ def new_chat(chats):
     return chat
 
 
+
+# ---------- api key resolution / provider estimation ----------
+def mask_key(key):
+    """Replace numeric values with 0 (shape only, for search/display)."""
+    return "".join("0" if ch.isdigit() else ch for ch in key)
+
+
+def key_signature(key):
+    """Search-safe signature: prefix + digit-zeroed shape.
+
+    Letters beyond the prefix are also masked: sending the raw key
+    (even digit-zeroed) to a search engine would leak its entropy.
+    """
+    masked = mask_key(key)
+    head = masked.split("-")[0] + ("-" if "-" in masked else "")
+    shape = "".join(
+        ch if ch in "-_" else ("0" if ch == "0" else "x")
+        for ch in masked[len(head):])
+    return head + shape
+
+
+PROVIDERS = [
+    # prefix, name, endpoint, default model
+    ("csk-", "Cerebras", "https://api.cerebras.ai/v1/chat/completions",
+     "gpt-oss-120b"),
+    ("sk-ant-", "Anthropic", "https://api.anthropic.com/v1/messages",
+     "claude-sonnet-4-5"),
+    ("sk-proj-", "OpenAI", "https://api.openai.com/v1/chat/completions",
+     "gpt-4o-mini"),
+    ("xai-", "xAI", "https://api.x.ai/v1/chat/completions", "grok-4"),
+    ("gsk_", "Groq", "https://api.groq.com/openai/v1/chat/completions",
+     "llama-3.3-70b-versatile"),
+    ("AIza", "Google", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+     "gemini-2.5-flash"),
+    ("sk-", "DeepSeek", "https://api.deepseek.com/chat/completions",
+     "deepseek-flash"),
+]
+
+DOMAIN_HINTS = [
+    ("deepseek.com", "DeepSeek",
+     "https://api.deepseek.com/chat/completions", "deepseek-flash"),
+    ("cerebras.ai", "Cerebras",
+     "https://api.cerebras.ai/v1/chat/completions", "gpt-oss-120b"),
+    ("openai.com", "OpenAI",
+     "https://api.openai.com/v1/chat/completions", "gpt-4o-mini"),
+    ("anthropic.com", "Anthropic",
+     "https://api.anthropic.com/v1/messages", "claude-sonnet-4-5"),
+    ("groq.com", "Groq",
+     "https://api.groq.com/openai/v1/chat/completions",
+     "llama-3.3-70b-versatile"),
+    ("x.ai", "xAI", "https://api.x.ai/v1/chat/completions", "grok-4"),
+]
+
+
+def web_search_signature(signature):
+    """Search the digit-zeroed key shape; return provider hint or None."""
+    import urllib.parse
+    import urllib.request
+    prefix = signature.split("-")[0] + "-"
+    query = f'"{prefix}" api key chat completions endpoint {len(signature)}'
+    url = "https://html.duckduckgo.com/html/?q=" + urllib.parse.quote(query)
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "chaLM/0.1"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            html = resp.read().decode("utf-8", "ignore").lower()
+    except Exception:
+        return None
+    for domain, name, endpoint, model in DOMAIN_HINTS:
+        if domain in html:
+            return {"provider": name, "endpoint": endpoint, "model": model,
+                    "via": "web-search:" + domain}
+    return None
+
+
+def estimate_provider(key, search=True):
+    signature = key_signature(key)
+    for prefix, name, endpoint, model in PROVIDERS:
+        if key.startswith(prefix):
+            est = {"provider": name, "endpoint": endpoint, "model": model,
+                   "via": "prefix:" + prefix, "signature": signature}
+            # sk- is ambiguous (DeepSeek/OpenAI/...): refine by web search
+            if prefix == "sk-" and search:
+                hint = web_search_signature(signature)
+                if hint:
+                    est.update(hint)
+                    est["signature"] = signature
+            return est
+    if search:
+        hint = web_search_signature(signature)
+        if hint:
+            hint["signature"] = signature
+            return hint
+    return {"provider": "unknown",
+            "endpoint": "https://api.deepseek.com/chat/completions",
+            "model": "deepseek-flash", "via": "default",
+            "signature": signature}
+
+
+def resolve_credentials():
+    """Env var -> saved key -> password prompt + estimation."""
+    global MODEL, ENDPOINT
+    key = os.environ.get("CHALM_API_KEY") or os.environ.get("DEEPSEEK_API_KEY")
+    if key:
+        return key
+    home = os.environ.get("CHALM_HOME", os.path.expanduser("~/.chalm"))
+    key_path = os.path.join(home, "api_key")
+    if os.path.exists(key_path):
+        return open(key_path).read().strip()
+    if not sys.stdin.isatty():
+        raise RuntimeError("set DEEPSEEK_API_KEY (or CHALM_API_KEY)")
+    import getpass
+    key = getpass.getpass("API key (masked input): ").strip()
+    if not key:
+        raise RuntimeError("no API key given")
+    est = estimate_provider(key)
+    print(f"[chaLM] key shape {est['signature']}")
+    print(f"[chaLM] estimated provider={est['provider']} "
+          f"endpoint={est['endpoint']} model={est['model']} via={est['via']}")
+    endpoint = input(f"endpoint [{est['endpoint']}]: ").strip()
+    model = input(f"model [{est['model']}]: ").strip()
+    ENDPOINT = endpoint or est["endpoint"]
+    MODEL = model or est["model"]
+    save = input("save key to ~/.chalm/api_key (chmod 600)? [y/N]: ").strip()
+    if save.lower() == "y":
+        os.makedirs(home, exist_ok=True)
+        with open(key_path, "w") as f:
+            f.write(key)
+        os.chmod(key_path, 0o600)
+        print("[chaLM] saved")
+    return key
+
+
 # ---------- DeepSeek ----------
 def ask(chat, user_text):
     import urllib.request
-    key = os.environ.get("CHALM_API_KEY") or os.environ.get("DEEPSEEK_API_KEY")
-    if not key:
-        raise RuntimeError("set DEEPSEEK_API_KEY (or CHALM_API_KEY)")
+    key = resolve_credentials()
     messages = [{"role": "system", "content": SYSTEM}]
     messages += chat.messages
     messages.append({"role": "user", "content": user_text})
@@ -360,6 +490,12 @@ def selftest():
     assert got == "axyzw", got
     assert KEY_SEQUENCES["\x1b[24~"] == "F12"
     assert KEY_SEQUENCES["\x1bOP"] == "F1"
+    assert mask_key("sk-abc123def456") == "sk-abc000def000"
+    assert key_signature("sk-abc123") == "sk-xxx000"
+    est = estimate_provider("csk-abc123", search=False)
+    assert est["provider"] == "Cerebras" and est["model"] == "gpt-oss-120b"
+    est = estimate_provider("sk-abc123", search=False)
+    assert est["provider"] == "DeepSeek" and est["model"] == "deepseek-flash"
     print("selftest PASS")
 
 

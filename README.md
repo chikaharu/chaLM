@@ -41,6 +41,16 @@ export DEEPSEEK_API_KEY=...   # from platform.deepseek.com
 python3 chalm.py
 ```
 
+No environment variable? chaLM prompts for the API key with masked
+(password) input, replaces its numeric values with 0 to form a key
+shape, web-searches that shape, and estimates the provider,
+endpoint and model name (prefix table first: `csk-` Cerebras,
+`sk-ant-` Anthropic, `sk-proj-` OpenAI, `xai-` xAI, `gsk_` Groq,
+`sk-` DeepSeek). You confirm or edit the estimate, and may save
+the key to `~/.chalm/api_key` (chmod 600). Letters beyond the
+prefix are masked in the search query too, so the raw key never
+leaves the machine.
+
 Environment:
 
 - `CHALM_MODEL` (default `deepseek-flash`; try `deepseek-v4-pro`)
