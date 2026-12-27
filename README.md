@@ -54,6 +54,13 @@ is easy setup, nothing more:
 
 Few English poles only. Anything else escalates to the main model.
 
+## lsh
+
+`lsh.py` is a bash-like Link shell: `lsh>>>` prompt, builtins
+(cd/pwd/echo/ls/cat/head/wc/grep/history/help), pipes, redirects,
+`&&`/`||`/`;`, `$VAR`, `~`, external command fallback, and
+`<(command)` process substitution. `python3 lsh.py -c 'echo hi | wc'`
+
 ## Usage
 
 ```sh
