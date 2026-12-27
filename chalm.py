@@ -163,7 +163,16 @@ def key_signature(key):
     (even digit-zeroed) to a search engine would leak its entropy.
     """
     masked = mask_key(key)
-    head = masked.split("-")[0] + ("-" if "-" in masked else "")
+    head = ""
+    for prefix, *_ in PROVIDERS:
+        if key.startswith(prefix):
+            head = prefix
+            break
+    if not head:
+        for sep in ("-", "_"):
+            if sep in masked:
+                head = masked.split(sep)[0] + sep
+                break
     shape = "".join(
         ch if ch in "-_" else ("0" if ch == "0" else "x")
         for ch in masked[len(head):])
