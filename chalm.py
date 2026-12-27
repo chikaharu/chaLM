@@ -559,7 +559,58 @@ def select_chat(chats, current):
             return current
 
 
+def parse_events(data):
+    """Split a byte stream into key events (event-loop input)."""
+    import re as _re
+    events = []
+    i = 0
+    while i < len(data):
+        b = data[i:i + 1]
+        if b == b"\x1b":
+            m = _re.match(rb"\x1b\[[0-9;:]*[~uPQRSABCD]|\x1bO[PQRS]",
+                          data[i:])
+            if m:
+                seq = m.group(0).decode("utf-8", "ignore")
+                parsed = parse_key_sequence(seq)
+                events.append(parsed if parsed else ("key", seq))
+                i += len(m.group(0))
+                continue
+            if i + 1 >= len(data):
+                events.append(("esc",))
+                i += 1
+                continue
+            events.append(("esc",))
+            i += 1
+            continue
+        if b in (b"\r", b"\n"):
+            events.append(("enter",))
+            i += 1
+        elif b == b"\x03":
+            events.append(("ctrl_c",))
+            i += 1
+        elif b == b"\x04":
+            events.append(("eof",))
+            i += 1
+        elif b in (b"\x7f", b"\x08"):
+            events.append(("backspace",))
+            i += 1
+        else:
+            # one utf-8 character
+            n = 1
+            while i + n < len(data) and (data[i + n] & 0xC0) == 0x80:
+                n += 1
+            events.append(("char", data[i:i + n].decode("utf-8", "ignore")))
+            i += n
+    return events
+
+
 def interactive():
+    """Event loop: F1 is watched at all times, even while typing.
+
+    Kitty protocol reports F1 press/repeat/release; help is drawn
+    in pink while F1 is held. Legacy terminals toggle on press.
+    """
+    import selectors
     import termios
     import tty
     chats = load_chats()
@@ -569,76 +620,110 @@ def interactive():
     print(f"chaLM / {MODEL} / chat #{chat.number} {chat.title}")
     print("F1 help")
     buf = ""
+    help_on = False
+    help_rendered = False
+
+    def render():
+        nonlocal help_rendered
+        out = ""
+        if help_rendered and not help_on:
+            out += "\x1b[1A\r\x1b[2K\x1b[1B"
+        out += "\r\x1b[2K"
+        if help_on:
+            out += PINK + HELP + RESET + "\r\n\r\x1b[2K"
+        out += "ChatML>>>" + buf
+        sys.stdout.write(out)
+        sys.stdout.flush()
+        help_rendered = help_on
+
+    selector = selectors.DefaultSelector()
+    selector.register(fd, selectors.EVENT_READ)
     try:
         tty.setraw(fd)
         sys.stdout.write("\x1b[>2u")  # kitty: report key event types
         sys.stdout.flush()
-        render_prompt(buf)
-        while True:
-            key = read_key(fd)
-            if key == ("ctrl_c",) or key == ("eof",):
-                sys.stdout.write("\r\n")
-                break
-            if key == ("esc",):
-                sys.stdout.write(f"\r\n[chat #{chat.number} {chat.title}]\r\n")
-                render_prompt(buf)
-                continue
-            if key[0] == "key" and key[1] == "F1":
-                sys.stdout.write("\r\n" + PINK + HELP + RESET + "\r\n")
-                while True:  # held help: hide on F1 release
-                    k2 = read_key(fd)
-                    if k2 == ("key_release", "F1"):
+        render()
+        running = True
+        while running:
+            for key_fd, _ in selector.select(timeout=1.0):
+                data = os.read(fd, 4096)
+                if not data:
+                    running = False
+                    break
+                for key in parse_events(data):
+                    if key == ("ctrl_c",) or key == ("eof",):
+                        sys.stdout.write("\r\n")
+                        running = False
                         break
-                    if k2[0] == "key_repeat":
+                    if key == ("key", "F1"):
+                        help_on = not help_on if help_on else True
+                        render()
                         continue
-                    break  # legacy terminal: next key hides
-                render_prompt(buf)
-                continue
-            if key[0] == "key" and key[1] in (
-                    "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10"):
-                sys.stdout.write("\r\n")
-                chat = select_chat(chats, chat)
-                sys.stdout.write(f"[chat #{chat.number} {chat.title}へ入室]\r\n")
-                buf = ""
-                render_prompt(buf)
-                continue
-            if key == ("key", "F12"):
-                chat = new_chat(chats)
-                sys.stdout.write(f"\r\n[新しいチャット #{chat.number}]\r\n")
-                buf = ""
-                render_prompt(buf)
-                continue
-            if key == ("backspace",):
-                buf = buf[:-1]
-                render_prompt(buf)
-                continue
-            if key == ("enter",):
-                raw = buf
-                buf = ""
-                sys.stdout.write("\r\n")
-                if raw.strip():
-                    termios.tcsetattr(fd, termios.TCSADRAIN, old)
-                    try:
-                        text, usage, dt = submit(chat, raw)
-                        print(f"ASSISTANT:{text}")
-                        print(f"[chaLM {MODEL} {dt:.2f}s "
-                              f"hit={usage.get('prompt_cache_hit_tokens')} "
-                              f"miss={usage.get('prompt_cache_miss_tokens')}]")
-                    except Exception as e:
-                        print(f"ASSISTANT:[escalation_failed: {e}]")
-                        print(handle_jev(f"/diagnose {e}"))
-                    finally:
-                        tty.setraw(fd)
-                render_prompt(buf)
-                continue
-            if key[0] == "char":
-                buf += key[1]
-                render_prompt(buf)
+                    if key == ("key_release", "F1"):
+                        help_on = False
+                        render()
+                        continue
+                    if key[0] == "key_repeat":
+                        continue
+                    if key == ("esc",):
+                        sys.stdout.write(
+                            f"\r\n[chat #{chat.number} {chat.title}]\r\n")
+                        help_rendered = False
+                        render()
+                        continue
+                    if key[0] == "key" and key[1] in (
+                            "F2", "F3", "F4", "F5", "F6", "F7", "F8",
+                            "F9", "F10"):
+                        sys.stdout.write("\r\n")
+                        help_rendered = False
+                        chat = select_chat(chats, chat)
+                        sys.stdout.write(
+                            f"[chat #{chat.number} {chat.title}へ入室]\r\n")
+                        buf = ""
+                        render()
+                        continue
+                    if key == ("key", "F12"):
+                        chat = new_chat(chats)
+                        sys.stdout.write(
+                            f"\r\n[新しいチャット #{chat.number}]\r\n")
+                        help_rendered = False
+                        buf = ""
+                        render()
+                        continue
+                    if key == ("backspace",):
+                        buf = buf[:-1]
+                        render()
+                        continue
+                    if key == ("enter",):
+                        raw = buf
+                        buf = ""
+                        sys.stdout.write("\r\n")
+                        help_rendered = False
+                        if raw.strip():
+                            termios.tcsetattr(fd, termios.TCSADRAIN, old)
+                            try:
+                                text, usage, dt = submit(chat, raw)
+                                print(f"ASSISTANT:{text}")
+                                print(f"[chaLM {MODEL} {dt:.2f}s "
+                                      f"hit={usage.get('prompt_cache_hit_tokens')} "
+                                      f"miss={usage.get('prompt_cache_miss_tokens')}]")
+                            except Exception as e:
+                                print(f"ASSISTANT:[escalation_failed: {e}]")
+                                print(handle_jev(f"/diagnose {e}"))
+                            finally:
+                                tty.setraw(fd)
+                                sys.stdout.write("\x1b[>2u")
+                                sys.stdout.flush()
+                        render()
+                        continue
+                    if key[0] == "char":
+                        buf += key[1]
+                        render()
     finally:
+        selector.close()
         sys.stdout.write("\x1b[<u")  # kitty: pop keyboard flags
         sys.stdout.flush()
         termios.tcsetattr(fd, termios.TCSADRAIN, old)
-
 
 def line_mode():
     chats = load_chats()
@@ -675,6 +760,9 @@ def selftest():
     assert parse_key_sequence("\x1b[57399;1:3u") == ("key_release", "F1")
     assert parse_key_sequence("\x1b[57399u") == ("key", "F1")
     assert parse_key_sequence("\x1b[1;1:3P") == ("key_release", "F1")
+    ev = parse_events("ab\x1b[11~c\x1b[11;1:3~\r".encode())
+    assert ev == [("char", "a"), ("char", "b"), ("key", "F1"),
+                  ("char", "c"), ("key_release", "F1"), ("enter",)], ev
     print("selftest PASS")
 
 
