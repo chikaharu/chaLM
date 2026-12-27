@@ -69,7 +69,7 @@ def web_search(query, limit=5):
     import html as html_mod
     import urllib.parse
     import urllib.request
-    url = "https://html.duckduckgo.com/html/?q=" + urllib.parse.quote(query)
+    url = "https://lite.duckduckgo.com/lite/?q=" + urllib.parse.quote(query)
     req = urllib.request.Request(url, headers={"User-Agent": "chaLM-jevllm/0.1"})
     with urllib.request.urlopen(req, timeout=15) as resp:
         page = resp.read().decode("utf-8", "ignore")
