@@ -406,7 +406,7 @@ def ask(chat, user_text):
     messages += chat.messages
     messages.append({"role": "user", "content": user_text})
     body = json.dumps({"model": MODEL, "messages": messages,
-                       "max_tokens": 1024, "temperature": 0.2}).encode()
+                       "max_tokens": 8192, "temperature": 0.2}).encode()
     req = urllib.request.Request(
         ENDPOINT, data=body, method="POST",
         headers={"Content-Type": "application/json",
