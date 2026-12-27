@@ -381,6 +381,13 @@ def handle_jev(raw):
         return (f"[jevllm] format={fmt} endpoint={ENDPOINT} "
                 f"(openai=/v1/chat/completions, "
                 f"deepseek=/chat/completions)")
+    if intent == "diagnose":
+        provider = estimate_provider(
+            os.environ.get("DEEPSEEK_API_KEY", "sk-"))["provider"]
+        try:
+            return "\n".join(jevllm.diagnose(ENDPOINT, provider, arg))
+        except Exception as e:
+            return f"[jevllm] diagnose failed: {e}"
     if intent == "docs":
         provider = arg.strip() or estimate_provider(
             os.environ.get("DEEPSEEK_API_KEY", "sk-"))["provider"]
@@ -569,6 +576,7 @@ def interactive():
                               f"miss={usage.get('prompt_cache_miss_tokens')}]")
                     except Exception as e:
                         print(f"ASSISTANT:[escalation_failed: {e}]")
+                        print(handle_jev(f"/diagnose {e}"))
                     finally:
                         tty.setraw(fd)
                 render_prompt(buf)

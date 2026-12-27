@@ -46,6 +46,11 @@ is easy setup, nothing more:
 - read the provider documentation for base_url and model
   names: `/docs`
 - `/model`, `/endpoint`, `/key status|set|clear`, `/search`
+- when the API stops, diagnose it: billing shortage vs server
+  down vs key problem, hosting status page, ping from 10
+  worldwide nodes, web search of the error message, and X
+  search for outage reports (`/diagnose`, also automatic on
+  API failure)
 
 Few English poles only. Anything else escalates to the main model.
 

@@ -19,6 +19,8 @@ POLES = {
     "format": {"format", "openai", "deepseek", "compatible"},
     "docs": {"docs", "documentation", "read", "guide"},
     "websearch": {"search", "web", "find", "lookup", "browse"},
+    "diagnose": {"diagnose", "down", "error", "billing", "ping",
+                 "status", "stopped", "fail"},
 }
 THRESHOLD = 0.34
 
@@ -63,7 +65,8 @@ def classify(text):
         alias = {"key": "apikey", "apikey": "apikey", "mask": "apikey",
                  "endpoint": "endpoint", "model": "model",
                  "format": "format", "docs": "docs",
-                 "search": "websearch", "web": "websearch"}
+                 "search": "websearch", "web": "websearch",
+                 "diagnose": "diagnose", "ping": "diagnose"}
         if cmd in alias:
             return alias[cmd], 1.0, arg
         return "chat", 0.0, text
@@ -138,6 +141,98 @@ def read_docs(provider):
     return [f"docs {url}"] + ["- " + x for x in lines]
 
 
+
+STATUS_PAGES = {
+    "DeepSeek": "https://status.deepseek.com",
+    "OpenAI": "https://status.openai.com",
+    "Anthropic": "https://status.anthropic.com",
+    "Cerebras": "https://status.cerebras.ai",
+    "Groq": "https://status.groq.com",
+    "xAI": "https://status.x.ai",
+}
+
+
+def ping_world(host, nodes=10):
+    """Ping from 10 worldwide nodes via check-host.net."""
+    import json
+    import time
+    import urllib.parse
+    import urllib.request
+    url = ("https://check-host.net/check-ping?host="
+           + urllib.parse.quote(host) + f"&max_nodes={nodes}")
+    req = urllib.request.Request(
+        url, headers={"Accept": "application/json",
+                      "User-Agent": "Mozilla/5.0 (chaLM jevllm)"})
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        started = json.loads(resp.read().decode())
+    request_id = started.get("request_id")
+    node_info = started.get("nodes", {})
+    if not request_id:
+        return ["ping: could not start"]
+    time.sleep(4)
+    req = urllib.request.Request(
+        f"https://check-host.net/check-result/{request_id}",
+        headers={"Accept": "application/json",
+                 "User-Agent": "Mozilla/5.0 (chaLM jevllm)"})
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        result = json.loads(resp.read().decode())
+    lines = []
+    for node, info in node_info.items():
+        place = f"{info[1]}/{info[2]}" if len(info) > 2 else node
+        pings = (result.get(node) or [None])[0]
+        if pings:
+            times = [round(p[1] * 1000) for p in pings if p and p[0] == "OK"]
+            lines.append(f"- ping {place}: "
+                         + (f"{min(times)}ms" if times else "no reply"))
+        else:
+            lines.append(f"- ping {place}: pending/no reply")
+    return lines
+
+
+def diagnose(endpoint, provider, error_text=""):
+    """API stopped? Billing, server down, hosting, X/web search, ping."""
+    import urllib.parse
+    import urllib.request
+    lines = [f"[jevllm diagnose] provider={provider} endpoint={endpoint}"]
+    err = error_text.lower()
+    if any(w in err for w in ("402", "insufficient", "balance", "billing",
+                              "quota", "payment")):
+        lines.append("- likely billing shortage: top up / check balance")
+    if any(w in err for w in ("401", "unauthorized", "invalid api key")):
+        lines.append("- likely key problem: /key set again")
+    if any(w in err for w in ("429", "rate limit")):
+        lines.append("- likely rate limit: wait, or check quota/billing")
+    if any(w in err for w in ("500", "502", "503", "504", "timeout")):
+        lines.append("- likely server side: check status page + ping")
+    status_url = STATUS_PAGES.get(provider)
+    if status_url:
+        try:
+            req = urllib.request.Request(
+                status_url, method="HEAD",
+                headers={"User-Agent": "Mozilla/5.0 (chaLM jevllm)"})
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                lines.append(f"- hosting status {status_url}: HTTP {resp.status}")
+        except Exception as e:
+            lines.append(f"- hosting status {status_url}: {e}")
+    host = urllib.parse.urlparse(endpoint).hostname or ""
+    try:
+        lines += ping_world(host, nodes=10)
+    except Exception as e:
+        lines.append(f"- ping world failed: {e}")
+    queries = [f"{provider} api down status"]
+    if error_text:
+        queries.append(error_text[:120])
+    queries.append(f"site:x.com {provider} api down")
+    for q in queries:
+        try:
+            found = web_search(q, limit=3)
+            lines.append(f"- web search: {q}")
+            lines += ["  " + x for x in found] or ["  (no results)"]
+        except Exception as e:
+            lines.append(f"- web search failed ({q}): {e}")
+    return lines
+
+
 def selftest():
     assert mask_key("sk-abc123def456") == "sk-xxx000xxx000"
     assert mask_key("csk-xyz987") == "csk-xxx000"
@@ -147,6 +242,7 @@ def selftest():
     assert classify("/docs")[0] == "docs"
     assert classify("api key mask")[0] == "apikey"
     assert classify("今日は良い天気ですね")[0] == "chat"
+    assert classify("/diagnose")[0] == "diagnose"
     print("jevllm selftest PASS")
 
 
