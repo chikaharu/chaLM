@@ -376,13 +376,18 @@ def handle_jev(raw):
             return f"[jevllm] web search failed: {e}"
         return "[jevllm librowser]\n" + ("\n".join(results)
                                           if results else "(no results)")
-    if intent == "help":
-        return "[jevllm] " + HELP + " /model /endpoint /key /search"
-    if intent == "newchat":
-        return "[jevllm] press F12 for a new chat"
-    if intent == "balance":
-        return ("[jevllm] balance: check provider dashboard; "
-                "cache hit/miss is shown under each reply")
+    if intent == "format":
+        fmt = jevllm.api_format(ENDPOINT)
+        return (f"[jevllm] format={fmt} endpoint={ENDPOINT} "
+                f"(openai=/v1/chat/completions, "
+                f"deepseek=/chat/completions)")
+    if intent == "docs":
+        provider = arg.strip() or estimate_provider(
+            os.environ.get("DEEPSEEK_API_KEY", "sk-"))["provider"]
+        try:
+            return "[jevllm docs]\n" + "\n".join(jevllm.read_docs(provider))
+        except Exception as e:
+            return f"[jevllm] docs read failed: {e}"
     return None
 
 

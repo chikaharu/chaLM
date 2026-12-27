@@ -34,14 +34,20 @@ verification — the bill was $0.27.
 - Each reply shows seconds and cache hit/miss tokens, so you can
   watch the prefix cache grow.
 
-## jevllm resident
+## jevllm resident (setup only)
 
-chaLM carries jevllm, an ultra-light pole router: a small
-Siri-like resident with only a few English poles (endpoint,
-model, api key, web search, help). Inputs like `/model`,
-`/endpoint`, `/key status`, `/search <query>` — or short phrases
-like "change model" — are handled locally at zero API cost.
-Anything else escalates to the main model.
+chaLM carries jevllm, an ultra-light pole router whose whole job
+is easy setup, nothing more:
+
+- mask an API key (letters -> x, digits -> 0) into a search shape
+- web-search that shape to estimate provider / endpoint / model
+- tell OpenAI format (`/v1/chat/completions`) from DeepSeek
+  format (`/chat/completions`, no `/v1`): `/format`
+- read the provider documentation for base_url and model
+  names: `/docs`
+- `/model`, `/endpoint`, `/key status|set|clear`, `/search`
+
+Few English poles only. Anything else escalates to the main model.
 
 ## Usage
 
