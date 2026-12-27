@@ -698,4 +698,45 @@ async function jrun(){
 }
 document.getElementById('jsend').onclick=jrun;
 document.getElementById('jline').addEventListener('keydown',e=>{if(e.key==="Enter")jrun();});
+
+// --- Semi-ciphertext driver (2026-12-28) ---
+// Store: ciphertext + columns + residual. Plaintext opens only at force time
+// inside this device, then rides TLS as Bearer (fallback route).
+// Provider S-dagger entrance is assumed; residual is carried in the ledger.
+const semiDriver={store:null,ledger:[],memo:new Map(),master:null};
+async function semiStoreKey(key,est){
+  if(!semiDriver.master){
+    semiDriver.master=await crypto.subtle.generateKey({name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+  }
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=await crypto.subtle.encrypt({name:"AES-GCM",iv},semiDriver.master,new TextEncoder().encode(key));
+  semiDriver.store={
+    columns:{shape:(key.match(/^[a-z]+-/)||["?"])[0],host:new URL(est.ep).hostname,gen:1,vtype:"hypothetical"},
+    iv:Array.from(iv),body:Array.from(new Uint8Array(ct)),
+    residual:{s_dagger:"assumed",residual:1.0,verification:"hypothetical"}};
+  log("[semi-driver] stored as ciphertext "+semiDriver.store.body.length+"B columns="
+    +JSON.stringify(semiDriver.store.columns)+" residual=1.0 (assumed S-dagger entrance)","pink");
+}
+async function semiOpenAtForce(){
+  if(!semiDriver.store)return savedKey;
+  const pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:new Uint8Array(semiDriver.store.iv)},
+    semiDriver.master,new Uint8Array(semiDriver.store.body));
+  semiDriver.ledger.push({route:"fallback-device-open",residual:1.0,at:new Date().toISOString()});
+  return new TextDecoder().decode(pt);
+}
+const origKeyOkSemi=document.getElementById('keyok').onclick;
+document.getElementById('keyok').onclick=async()=>{
+  origKeyOkSemi();
+  const key=document.getElementById('apikey').value.trim();
+  if(key&&savedEst){try{await semiStoreKey(key,savedEst);}catch(e){log("[semi-driver] store failed: "+e.message,"dim");}}
+};
+const origRunLineSemi=runLine;
+runLine=function(line){
+  if(line.trim()==="/semi"){
+    log("[semi-driver] store="+(semiDriver.store?JSON.stringify({columns:semiDriver.store.columns,body_bytes:semiDriver.store.body.length,residual:semiDriver.store.residual}):"empty"),"pink");
+    log("[semi-driver] ledger="+JSON.stringify(semiDriver.ledger.slice(-5)),"dim");
+    return;
+  }
+  return origRunLineSemi(line);
+};
 </script>
