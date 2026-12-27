@@ -24,8 +24,7 @@ verification — the bill was $0.27.
 
 ## Dokodemo-door method （どこでもドア法）
 
-AIのAPIを平文保存したくない。暗文のまま、APIを叩きたい。
-その強いニーズに応えて、どこでもドア法が開発されました。
+AIのAPI keyを平文保存したくない。暗文のまま、APIを叩きたいという、強いニーズに応えて、どこでもドア法が開発されました。
 
 You do not want to store an AI API key in plaintext. You want to
 call the API while the key stays ciphertext. The dokodemo-door
