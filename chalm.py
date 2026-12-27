@@ -319,11 +319,23 @@ def _load_config():
         pass
 
 
+PENDING_ATTACHMENTS = []
+
+
 def handle_jev(raw):
     """Local pole intents at zero API cost. None = escalate to model."""
     global MODEL, ENDPOINT
     if jevllm is None:
         return None
+    if raw.strip().startswith("/attach "):
+        path = raw.strip()[len("/attach "):].strip()
+        try:
+            data = open(path, "rb").read()
+            text = data.decode("utf-8")
+            PENDING_ATTACHMENTS.append((path, text))
+            return f"[jevllm] 添付 {path} {len(data)}B （次の発言に付く）"
+        except Exception as e:
+            return f"[jevllm] attach failed: {e}"
     intent, conf, arg = jevllm.classify(raw)
     if intent == "chat":
         return None
@@ -424,6 +436,10 @@ def submit(chat, raw):
         return local, {"prompt_cache_hit_tokens": 0,
                        "prompt_cache_miss_tokens": 0}, 0.0
     expanded = expand_process_substitution(raw)
+    if PENDING_ATTACHMENTS:
+        for path, text in PENDING_ATTACHMENTS:
+            expanded += f"\n--- {path} ---\n{text}"
+        PENDING_ATTACHMENTS.clear()
     text, usage, dt = ask(chat, expanded)
     chat.messages.append({"role": "user", "content": expanded})
     chat.messages.append({"role": "assistant", "content": text})
