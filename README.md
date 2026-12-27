@@ -22,6 +22,24 @@ ledger), so the cache grows as the chat grows. In one evening of
 real use — chat, search-by-process-substitution, rewrites,
 verification — the bill was $0.27.
 
+## Dokodemo-door method （どこでもドア法）
+
+AIのAPIを平文保存したくない。暗文のまま、APIを叩きたい。
+その強いニーズに応えて、どこでもドア法が開発されました。
+
+You do not want to store an AI API key in plaintext. You want to
+call the API while the key stays ciphertext. The dokodemo-door
+method was developed for exactly that need: assume the provider
+opening entrance exists, send semi-ciphertext first, carry the
+residual as readable columns, and fall back to device-side opening
+plus Bearer over TLS when refused. When a provider ships the
+entrance, the same driver rides it automatically and the residual
+closes. Measured: ambiguous-shape plaintext guessing leaked 24.5%
+in 10,000 synthetic keys; the envelope form leaked 0 at 1.49 sends.
+Cost, honestly: without a provider entrance, fallback still opens
+the key inside the user device for a moment. See
+[SEMI_DRIVER.md](SEMI_DRIVER.md) and `semi_driver.py`.
+
 ## Features
 
 - `<(command args)` process substitution: command output is
