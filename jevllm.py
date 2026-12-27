@@ -115,6 +115,20 @@ def web_search(query, limit=5):
     return results
 
 
+def list_models(endpoint, api_key):
+    """Latest truth: ask the provider /models endpoint directly."""
+    import json
+    import re
+    import urllib.request
+    url = re.sub(r"/(chat/completions|messages)$", "/models", endpoint)
+    req = urllib.request.Request(url, headers={
+        "Authorization": f"Bearer {api_key}",
+        "User-Agent": "Mozilla/5.0 chaLM-jevllm"})
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        data = json.loads(resp.read().decode("utf-8", "ignore"))
+    return [item.get("id") for item in data.get("data", []) if item.get("id")]
+
+
 def read_docs(provider):
     """Read provider docs; extract base_url / model lines."""
     import html as html_mod
